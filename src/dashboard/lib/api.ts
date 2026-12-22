@@ -43,8 +43,12 @@ export interface Site {
   /** Site list: whose site it is, when it isn't yours (a client's email, or who shared it with you). */
   owner?: string | null;
   owner_id?: string | null;
-  visitors24h?: number;
-  online?: number;
+}
+
+/** Sites the list (or the site switcher) already loaded, so a dashboard opened from them shows at once. */
+export const knownSites = new Map<string, Site>();
+export function rememberSites(sites: Site[] | null | undefined) {
+  for (const s of sites ?? []) knownSites.set(s.id, s);
 }
 
 export interface SiteSpark {

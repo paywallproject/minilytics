@@ -10,14 +10,17 @@ export function useApi<T>(url: string | null, reloadKey = 0) {
   useEffect(() => {
     if (!url) return;
     let alive = true;
+    // Cancel the request when the page moves on, so it stops holding the connection and the database.
+    const ctl = new AbortController();
     setLoading(true);
     setError(null);
-    api<T>(url)
+    api<T>(url, { signal: ctl.signal })
       .then((d) => alive && setData(d))
       .catch((e) => alive && setError(e.message))
       .finally(() => alive && setLoading(false));
     return () => {
       alive = false;
+      ctl.abort();
     };
   }, [url, reloadKey]);
 

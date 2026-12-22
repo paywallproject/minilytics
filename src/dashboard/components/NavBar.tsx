@@ -1,6 +1,6 @@
 import { useContext, useEffect, useState } from 'react';
 import { navigate, useMe } from '../App';
-import { api, type Site } from '../lib/api';
+import { api, rememberSites, type Site } from '../lib/api';
 import { DashContext } from '../lib/context';
 import { useApi } from '../lib/useApi';
 import { Favicon } from './Icons';
@@ -85,6 +85,7 @@ export function NavBar({ path }: { path: string }) {
   // Refetch when the site changes too: it may have just been added or deleted.
   useEffect(() => setReloadKey((k) => k + 1), [siteId]);
   const { data: sites } = useApi<Site[]>(reloadKey ? '/api/sites' : null, reloadKey);
+  rememberSites(sites);
   const site = sites?.find((s) => s.id === siteId);
 
   const user = me.user;

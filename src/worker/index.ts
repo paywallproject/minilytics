@@ -343,31 +343,22 @@ const viewerSite = (s: Site) => ({
 });
 
 app.get('/api/sites', async (c) => {
-  const now = Date.now();
   const user = c.get('user');
   const access = siteAccessSql(c.env, user);
-  const [sites, stats] = await c.env.DB.batch([
-    c.env.DB.prepare(
-      `SELECT s.*, u.email AS owner_email, (SELECT role FROM site_members WHERE site_id = s.id AND user_id = ?) AS member_role
-       FROM sites s LEFT JOIN users u ON u.id = s.owner_id WHERE ${access.sql} ORDER BY s.created_at`,
-    ).bind(user.id, ...access.params),
-    c.env.DB.prepare(
-      `SELECT site_id, COUNT(DISTINCT visitor_id) AS visitors,
-              COUNT(DISTINCT CASE WHEN last_seen_at > ? THEN visitor_id END) AS online
-       FROM sessions WHERE started_at > ? GROUP BY site_id`,
-    ).bind(now - 5 * 60_000, now - 86_400_000),
-  ]);
-  const by = new Map((stats.results as any[]).map((r) => [r.site_id, r]));
+  const { results } = await c.env.DB.prepare(
+    `SELECT s.*, u.email AS owner_email, (SELECT role FROM site_members WHERE site_id = s.id AND user_id = ?) AS member_role
+     FROM sites s LEFT JOIN users u ON u.id = s.owner_id WHERE ${access.sql} ORDER BY s.created_at`,
+  )
+    .bind(user.id, ...access.params)
+    .all<Site & { owner_email: string | null; member_role: string | null }>();
   return c.json(
-    (sites.results as unknown as (Site & { owner_email: string | null; member_role: string | null })[]).map(({ owner_email, member_role, ...s }) => {
+    results.map(({ owner_email, member_role, ...s }) => {
       const role = siteRole(c.env, user, { owner_id: s.owner_id, member_role });
       return {
         ...(role === 'viewer' ? viewerSite(s) : ownerSite(s, role)),
         role,
         // Admins see whose site it is (null = their own); others only see that it's shared with them.
         owner: role === 'admin' ? owner_email : role === 'owner' ? null : owner_email ?? adminEmail(c.env),
-        visitors24h: by.get(s.id)?.visitors ?? 0,
-        online: by.get(s.id)?.online ?? 0,
       };
     }),
   );

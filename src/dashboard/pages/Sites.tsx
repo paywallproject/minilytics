@@ -5,7 +5,7 @@ import { Modal } from '../components/Modal';
 import { CurrencySelect, TimezoneSelect } from '../components/SiteFields';
 import { Area, Bar, ComposedChart, ResponsiveContainer, YAxis } from 'recharts';
 import { currencyDecimals } from '../../shared/currency';
-import { api, type Site, type SiteSpark } from '../lib/api';
+import { api, rememberSites, type Site, type SiteSpark } from '../lib/api';
 import { fmtMoney, fmtNumber } from '../lib/format';
 import { usePref } from '../lib/prefs';
 import { useApi } from '../lib/useApi';
@@ -27,6 +27,7 @@ export function Sites() {
   const { data: sites, loading: loadingSites } = useApi<Site[]>('/api/sites', reloadKey);
   const { data: sparks, loading: loadingSparks } = useApi<SiteSpark[]>(`/api/sites-overview?period=${period}`, reloadKey);
   const loading = loadingSites || loadingSparks;
+  rememberSites(sites);
 
   useEffect(() => {
     if (sites && !sites.length && canAdd) setAdding(true);

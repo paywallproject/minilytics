@@ -6,7 +6,7 @@ import { OverviewCard } from '../components/OverviewCard';
 import { Panel, renderLabel } from '../components/Panel';
 import { Toolbar } from '../components/Toolbar';
 import { VisitorModal } from '../components/VisitorModal';
-import { qs, type Overview, type Site } from '../lib/api';
+import { knownSites, qs, type Overview, type Site } from '../lib/api';
 import { DashContext, type Dash } from '../lib/context';
 import { fmtMoney } from '../lib/format';
 import { useApi } from '../lib/useApi';
@@ -35,6 +35,9 @@ const FILTER_LABELS: Record<string, { label: string; dim: string }> = {
   goal: { label: 'Completed goal', dim: 'goal' },
 };
 
+/** How long to wait on the site lookup before asking again. */
+const SITE_RETRY_MS = 8_000;
+
 /** `fallback` replaces the page when the site can't be loaded (e.g. the login, for a private site seen logged out). */
 export function Dashboard({ siteId, fallback, header }: { siteId: string; fallback?: ReactNode; header?: ReactNode }) {
   const [q, update] = useQueryState(siteId);
@@ -58,7 +61,20 @@ export function Dashboard({ siteId, fallback, header }: { siteId: string; fallba
     return () => window.removeEventListener('keydown', on);
   }, []);
   // Your own site, or someone's public site (then it comes back read-only).
-  const { data: site, error: siteError } = useApi<Site>(`/api/sites/${siteId}`);
+  // Opened from the site list, it's already known: show it at once and refresh it in the background.
+  // If the lookup stalls (a busy database), ask again rather than sit on an empty page until a reload.
+  const [siteTry, setSiteTry] = useState(0);
+  const { data: fetched, error: siteError } = useApi<Site>(`/api/sites/${siteId}`, siteTry);
+  const site = fetched?.id === siteId ? fetched : knownSites.get(siteId) ?? null;
+  useEffect(() => {
+    if (fetched) knownSites.set(fetched.id, fetched);
+  }, [fetched]);
+  const waiting = !site && !siteError;
+  useEffect(() => {
+    if (!waiting) return;
+    const t = setTimeout(() => setSiteTry((n) => n + 1), SITE_RETRY_MS);
+    return () => clearTimeout(t);
+  }, [waiting, siteTry]);
   const readOnly = !!site?.readOnly;
   // Name the tab after the site, so a shared link (and a row of open tabs) says whose stats these are.
   useEffect(() => {
@@ -106,7 +122,21 @@ export function Dashboard({ siteId, fallback, header }: { siteId: string; fallba
       </div>
     );
   }
-  if (!dash || !site) return null;
+  if (!dash || !site) {
+    return (
+      <>
+        {header}
+        <div className="mx-auto max-w-[1480px] px-3 py-6 sm:px-6 lg:py-10" aria-busy="true" aria-label="Loading dashboard">
+          <div className="h-10 w-64 animate-pulse rounded-xl bg-stone-200/60" />
+          <div className="mt-6 h-80 animate-pulse rounded-2xl bg-stone-200/60" />
+          <div className="mt-6 grid gap-6 lg:grid-cols-2">
+            <div className="h-72 animate-pulse rounded-2xl bg-stone-200/60" />
+            <div className="h-72 animate-pulse rounded-2xl bg-stone-200/60" />
+          </div>
+        </div>
+      </>
+    );
+  }
 
   return (
     <DashContext.Provider value={dash}>
