@@ -175,7 +175,7 @@ At 5–10k visitors a month you'll use a few percent of this. If you outgrow it,
 Each person can get a weekly (Monday 8am, site time) or monthly (the 1st) email for each site they can see:
 a short written summary of how it went, visitors, pageviews and revenue against the period before, visitors per
 day, and the top sources, pages, countries and goals. Turn it on in *Account & password* → *Email reports*. The
-admin can also set anyone's in a site's *Settings* → *People*, and new clients start on weekly. *Settings* →
+admin can also set anyone's in a site's *Settings* → *People*, and everyone starts with reports off. *Settings* →
 *Email reports* has a preview and a test send. Every email has an unsubscribe link.
 
 It needs, as Worker variables or secrets:
@@ -183,12 +183,14 @@ It needs, as Worker variables or secrets:
 | Name | What |
 |---|---|
 | `PUBLIC_URL` | The dashboard's address, for links in the emails (e.g. `https://analytics.example.com`) |
-| `SES_ACCESS_KEY_ID`, `SES_SECRET_ACCESS_KEY` | An Amazon SES IAM key allowed `ses:SendEmail` |
+| `REPORT_FROM` | The sender, e.g. `Analytics <reports@example.com>`, on a domain verified with the service below |
+| `POSTSHIBA_API_KEY` | To send with [PostShiba](https://www.postshiba.com): a **Send only** API key |
+| `POSTSHIBA_CLUSTER_ID` | Optional. The PostShiba cluster to send on |
+| `SES_ACCESS_KEY_ID`, `SES_SECRET_ACCESS_KEY` | Or, to send with Amazon SES: an IAM key allowed `ses:SendEmail` |
 | `SES_REGION` | The SES region your sending domain is verified in (e.g. `us-east-1`) |
-| `REPORT_FROM` | The sender, e.g. `Analytics <reports@example.com>`, on a domain verified in SES |
 | `ANTHROPIC_API_KEY` | Optional. Claude writes the summary at the top; without it the email has just the numbers |
 
-Without the SES values nothing is sent. The Worker runs hourly (Cron Trigger in `wrangler.jsonc`) and sends
+Without PostShiba or the SES values nothing is sent. If both are set, PostShiba is used. The Worker runs hourly (Cron Trigger in `wrangler.jsonc`) and sends
 each report once.
 
 ## Import from Plausible

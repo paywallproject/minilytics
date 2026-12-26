@@ -390,12 +390,14 @@ export function renderEmail(data: ReportData, summary: string | null, links: Ema
   return { subject, html, text };
 }
 
-// ---------- sending (Amazon SES)
+// ---------- sending (PostShiba or Amazon SES)
 
-export const emailConfigured = (env: Env) => !!(env.SES_ACCESS_KEY_ID && env.SES_SECRET_ACCESS_KEY && env.SES_REGION && env.REPORT_FROM);
+const sesConfigured = (env: Env) => !!(env.SES_ACCESS_KEY_ID && env.SES_SECRET_ACCESS_KEY && env.SES_REGION);
+export const emailConfigured = (env: Env) => !!env.REPORT_FROM && (!!env.POSTSHIBA_API_KEY || sesConfigured(env));
 
 export async function sendEmail(env: Env, to: string, mail: { subject: string; html: string; text: string }, unsubscribe: string | null) {
-  if (!emailConfigured(env)) throw new Error('Email sending is not set up (SES_ACCESS_KEY_ID, SES_SECRET_ACCESS_KEY, SES_REGION, REPORT_FROM).');
+  if (!emailConfigured(env)) throw new Error('Email sending is not set up (REPORT_FROM, and POSTSHIBA_API_KEY or the SES_ values).');
+  if (env.POSTSHIBA_API_KEY) return sendWithPostShiba(env, to, mail, unsubscribe);
   const aws = new AwsClient({ accessKeyId: env.SES_ACCESS_KEY_ID!, secretAccessKey: env.SES_SECRET_ACCESS_KEY!, region: env.SES_REGION!, service: 'ses' });
   const headers = unsubscribe
     ? [
@@ -419,6 +421,26 @@ export async function sendEmail(env: Env, to: string, mail: { subject: string; h
     }),
   });
   if (!res.ok) throw new Error(`SES ${res.status}: ${(await res.text()).slice(0, 300)}`);
+}
+
+/** https://www.postshiba.com/docs/send-with-http */
+async function sendWithPostShiba(env: Env, to: string, mail: { subject: string; html: string; text: string }, unsubscribe: string | null) {
+  const res = await fetch('https://app.postshiba.com/api/v1/emails', {
+    method: 'POST',
+    headers: {
+      authorization: `Bearer ${env.POSTSHIBA_API_KEY}`,
+      'content-type': 'application/json',
+      ...(env.POSTSHIBA_CLUSTER_ID ? { 'x-capsule-cluster-id': env.POSTSHIBA_CLUSTER_ID } : {}),
+    },
+    body: JSON.stringify({
+      from: env.REPORT_FROM,
+      to: [to],
+      ...mail,
+      ...(unsubscribe ? { headers: { 'List-Unsubscribe': `<${unsubscribe}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' } } : {}),
+    }),
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (!res.ok) throw new Error(`PostShiba ${res.status}: ${(await res.text()).slice(0, 300)}`);
 }
 
 // ---------- links
@@ -530,13 +552,5 @@ export async function setSubscription(db: D1Database, site: Pick<Site, 'id' | 't
          last_period = CASE WHEN report_subscriptions.frequency = excluded.frequency THEN report_subscriptions.last_period ELSE excluded.last_period END`,
     )
     .bind(site.id, userId, frequency, Date.now(), current)
-    .run();
-}
-
-/** New clients start on weekly reports, unless they already chose something. */
-export async function defaultSubscription(db: D1Database, site: Pick<Site, 'id' | 'timezone'>, userId: string) {
-  await db
-    .prepare('INSERT OR IGNORE INTO report_subscriptions (site_id, user_id, frequency, created_at, last_period) VALUES (?, ?, ?, ?, ?)')
-    .bind(site.id, userId, 'weekly', Date.now(), reportPeriod('weekly', site.timezone).from)
     .run();
 }

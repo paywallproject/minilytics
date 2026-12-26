@@ -2,7 +2,7 @@ import type { Context } from 'hono';
 import { ADMIN_ID, adminEmail, isHosted } from './auth';
 import { forgetSite, type AppEnv, type Env } from './env';
 import { hashPassword, randomId } from './lib/crypto';
-import { defaultSubscription, isFrequency, setSubscription } from './reports';
+import { isFrequency, setSubscription } from './reports';
 
 const ROLES = ['viewer', 'manager'] as const;
 type MemberRole = (typeof ROLES)[number];
@@ -132,7 +132,6 @@ export async function transferSite(c: Context<AppEnv>) {
   if (site.owner_id && site.owner_id !== account.id && isMemberRole(b.keepPreviousAs)) stmts.push(keepAsMember(c, site.owner_id, b.keepPreviousAs));
   await c.env.DB.batch(stmts);
   forgetSite(site.id);
-  await defaultSubscription(c.env.DB, site, account.id);
   return c.json({ owner: { id: account.id, email, password: account.password } });
 }
 
