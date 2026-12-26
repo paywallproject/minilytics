@@ -97,7 +97,7 @@ export function renderLabel(dim: string, row: Pick<BreakdownRow, 'label' | 'extr
 }
 
 function Bars({ rows, dim, tab, sort, limit, onPick }: { rows: BreakdownRow[]; dim: string; tab: TabDef; sort: 'visitors' | 'revenue'; limit?: number; onPick?: (r: BreakdownRow) => void }) {
-  const { money } = useDash();
+  const { money, limited } = useDash();
   const sorted = useMemo(() => [...rows].sort((a, b) => (b[sort] ?? 0) - (a[sort] ?? 0) || b.visitors - a.visitors), [rows, sort]);
   const shown = limit ? sorted.slice(0, limit) : sorted;
   const maxV = Math.max(1, ...rows.map((r) => r.visitors));
@@ -129,9 +129,13 @@ function Bars({ rows, dim, tab, sort, limit, onPick }: { rows: BreakdownRow[]; d
               <div className="mb-1 truncate font-medium">{r.label ?? '(none)'}</div>
               <div className="flex justify-between"><span className="text-stone-400">Visitors</span>{fmtNumber(r.visitors)}</div>
               {r.pageviews !== undefined && dim === 'page' && <div className="flex justify-between"><span className="text-stone-400">Pageviews</span>{fmtNumber(r.pageviews)}</div>}
-              <div className="flex justify-between"><span className="text-stone-400">Revenue</span>{money(r.revenue)}</div>
-              <div className="flex justify-between"><span className="text-stone-400">Customers</span>{r.customers}</div>
-              <div className="flex justify-between"><span className="text-stone-400">Conversion</span>{r.visitors ? fmtPct(r.customers / r.visitors, 1) : '—'}</div>
+              {!limited && (
+                <>
+                  <div className="flex justify-between"><span className="text-stone-400">Revenue</span>{money(r.revenue)}</div>
+                  <div className="flex justify-between"><span className="text-stone-400">Customers</span>{r.customers}</div>
+                  <div className="flex justify-between"><span className="text-stone-400">Conversion</span>{r.visitors ? fmtPct(r.customers / r.visitors, 1) : '—'}</div>
+                </>
+              )}
               {tab.filter && <div className="mt-1 text-stone-400">Click to filter</div>}
             </div>
           </div>
@@ -142,10 +146,11 @@ function Bars({ rows, dim, tab, sort, limit, onPick }: { rows: BreakdownRow[]; d
 }
 
 export function Panel({ tabs }: { tabs: TabDef[] }) {
-  const { site, q, reloadKey, addFilter, money } = useDash();
+  const { site, q, reloadKey, addFilter, money, limited } = useDash();
   const [saved, setActive] = usePref(`ml_tab_${tabs[0].dim}`, tabs[0].dim);
   const active = tabs.some((t) => t.dim === saved) ? saved : tabs[0].dim;
-  const [sort, setSort] = usePref<'visitors' | 'revenue'>(`ml_sort_${tabs[0].dim}`, 'visitors');
+  const [savedSort, setSort] = usePref<'visitors' | 'revenue'>(`ml_sort_${tabs[0].dim}`, 'visitors');
+  const sort = limited ? 'visitors' : savedSort;
   const [details, setDetails] = useState(false);
   const [search, setSearch] = useState('');
   const tab = tabs.find((t) => t.dim === active)!;
@@ -160,7 +165,7 @@ export function Panel({ tabs }: { tabs: TabDef[] }) {
   const filtered = (data ?? []).filter((r) => !search || (r.label ?? '').toLowerCase().includes(search.toLowerCase()));
 
   return (
-    <div className="card flex min-h-[560px] flex-col p-3">
+    <div className="card flex min-h-[560px] min-w-0 flex-col p-3">
       <div className="flex items-center justify-between gap-2 pb-3">
         <div className="tabs overflow-x-auto">
           {tabs.map((t) => (
@@ -169,13 +174,17 @@ export function Panel({ tabs }: { tabs: TabDef[] }) {
             </button>
           ))}
         </div>
-        <button
-          className="flex shrink-0 items-center gap-1 px-2 text-sm font-medium text-stone-600 hover:text-ink"
-          onClick={() => setSort((s) => (s === 'visitors' ? 'revenue' : 'visitors'))}
-          title="Sort by visitors or revenue"
-        >
-          {sort === 'visitors' ? 'Visitors' : 'Revenue'} <span className="text-stone-400">↑↓</span>
-        </button>
+        {limited ? (
+          <span className="shrink-0 px-2 text-sm font-medium text-stone-600">Visitors</span>
+        ) : (
+          <button
+            className="flex shrink-0 items-center gap-1 px-2 text-sm font-medium text-stone-600 hover:text-ink"
+            onClick={() => setSort((s) => (s === 'visitors' ? 'revenue' : 'visitors'))}
+            title="Sort by visitors or revenue"
+          >
+            {sort === 'visitors' ? 'Visitors' : 'Revenue'} <span className="text-stone-400">↑↓</span>
+          </button>
+        )}
       </div>
       <div className={`flex-1 ${loading && !data ? 'animate-pulse' : ''}`}>
         {error && <p className="p-3 text-sm text-red-600">{error}</p>}
@@ -195,9 +204,13 @@ export function Panel({ tabs }: { tabs: TabDef[] }) {
               <tr className="text-left text-stone-500">
                 <th className="pb-2 font-medium">{tab.label}</th>
                 <th className="pb-2 text-right font-medium">Visitors</th>
-                <th className="pb-2 text-right font-medium">Revenue</th>
-                <th className="pb-2 text-right font-medium">Conv.</th>
-                <th className="pb-2 text-right font-medium">Rev/visitor</th>
+                {!limited && (
+                  <>
+                    <th className="pb-2 text-right font-medium">Revenue</th>
+                    <th className="pb-2 text-right font-medium">Conv.</th>
+                    <th className="pb-2 text-right font-medium">Rev/visitor</th>
+                  </>
+                )}
               </tr>
             </thead>
             <tbody>
@@ -205,9 +218,13 @@ export function Panel({ tabs }: { tabs: TabDef[] }) {
                 <tr key={i} className={`border-t border-stone-100 ${tab.filter ? 'cursor-pointer hover:bg-stone-50' : ''}`} onClick={() => pick(r)}>
                   <td className="max-w-[320px] py-2"><div className="flex min-w-0 items-center gap-2">{renderLabel(active, r)}</div></td>
                   <td className="py-2 text-right">{fmtNumber(r.visitors)}</td>
-                  <td className="py-2 text-right">{money(r.revenue)}</td>
-                  <td className="py-2 text-right">{r.visitors ? fmtPct(r.customers / r.visitors, 1) : '—'}</td>
-                  <td className="py-2 text-right">{r.visitors ? money(r.revenue / r.visitors) : '—'}</td>
+                  {!limited && (
+                    <>
+                      <td className="py-2 text-right">{money(r.revenue)}</td>
+                      <td className="py-2 text-right">{r.visitors ? fmtPct(r.customers / r.visitors, 1) : '—'}</td>
+                      <td className="py-2 text-right">{r.visitors ? money(r.revenue / r.visitors) : '—'}</td>
+                    </>
+                  )}
                 </tr>
               ))}
             </tbody>

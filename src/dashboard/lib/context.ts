@@ -12,6 +12,8 @@ export interface Dash {
   openVisitor: (visitorId: string) => void;
   /** Someone else's public site: hide anything that edits it or links to its settings. */
   readOnly: boolean;
+  /** A share link without details: hide revenue, individual readers and the live view (the API refuses them too). */
+  limited: boolean;
 }
 
 export const DashContext = createContext<Dash | null>(null);

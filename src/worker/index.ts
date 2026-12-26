@@ -16,6 +16,7 @@ import { rememberOwnerDevice } from './owner';
 import { addPerson, addStaff, changePerson, cleanEmail, emailProblemFor, findOrCreateAccount, listPeople, listStaff, removePerson, removeStaff, setPersonReport, transferSite, untransferSite } from './people';
 import { defaultSubscription, emailConfigured, gatherReport, isFrequency, linksFor, renderEmail, reportPeriod, runScheduledReports, sendEmail, setSubscription, writeSummary } from './reports';
 import { verifyToken } from './lib/crypto';
+import { LIMITED_READS, SHARE_HEADER, breakdownWithoutRevenue, createShareLink, deleteShareLink, overviewWithoutRevenue, siteByShareKey } from './share';
 import { breakdown, customers, funnel, makeCtx, overview, realtime, sparklines, visitorProfile, visitors, type FunnelStep } from './stats';
 
 const app = new Hono<AppEnv>();
@@ -266,6 +267,20 @@ const PUBLIC_READS = /^\/api\/sites\/[\w-]+(\/(overview|breakdown|realtime|custo
 
 const loadSite = async (c: Context<AppEnv>, next: Next) => {
   const id = c.req.param('id');
+  // Opened with a share link: show what the link shows, whoever is logged in. A wrong key never falls through to
+  // another kind of access, so a link that was turned off stops working for everyone.
+  const shareKey = c.req.header(SHARE_HEADER);
+  if (shareKey !== undefined) {
+    const shared = await siteByShareKey(c.env.DB, shareKey);
+    if (!shared || shared.id !== id) return c.json({ error: 'This share link no longer works.' }, 404);
+    const allowed = shared.share_details ? PUBLIC_READS : LIMITED_READS;
+    if (c.req.method !== 'GET' || !allowed.test(c.req.path)) return c.json({ error: 'Not available on this share link.' }, 403);
+    c.set('site', shared);
+    c.set('role', null);
+    c.set('readOnly', true);
+    c.set('limited', !shared.share_details);
+    return next();
+  }
   const user = await currentUser(c);
   const publicRead = c.req.method === 'GET' && PUBLIC_READS.test(c.req.path);
   if (user) {
@@ -340,6 +355,13 @@ const viewerSite = (s: Site) => ({
   public: s.public,
   role: null as SiteRole | null,
   readOnly: true,
+});
+
+// The site behind a share link. `limited`: the link shows no revenue and no individual readers.
+app.get('/api/share/:key', async (c) => {
+  const site = await siteByShareKey(c.env.DB, c.req.param('key'));
+  if (!site) return c.json({ error: 'This share link no longer works.' }, 404);
+  return c.json({ ...viewerSite(site), limited: !site.share_details });
 });
 
 app.get('/api/sites', async (c) => {
@@ -566,8 +588,9 @@ app.patch('/api/sites/:id', async (c) => {
     next.dodo_product_ids = ids.join(',') || null;
   }
   if (b.public !== undefined) next.public = b.public ? 1 : 0;
+  if (b.share_details !== undefined) next.share_details = b.share_details ? 1 : 0;
   await c.env.DB.prepare(
-    'UPDATE sites SET name = ?, domain = ?, timezone = ?, currency = ?, dodo_webhook_secret = ?, dodo_product_ids = ?, stripe_webhook_secret = ?, polar_webhook_secret = ?, public = ? WHERE id = ?',
+    'UPDATE sites SET name = ?, domain = ?, timezone = ?, currency = ?, dodo_webhook_secret = ?, dodo_product_ids = ?, stripe_webhook_secret = ?, polar_webhook_secret = ?, public = ?, share_details = ? WHERE id = ?',
   )
     .bind(
       next.name,
@@ -579,12 +602,16 @@ app.patch('/api/sites/:id', async (c) => {
       next.stripe_webhook_secret ?? null,
       next.polar_webhook_secret ?? null,
       next.public ? 1 : 0,
+      next.share_details ? 1 : 0,
       site.id,
     )
     .run();
   forgetSite(site.id);
   return c.json(ownerSite(next, c.get('role')));
 });
+
+app.post('/api/sites/:id/share', createShareLink);
+app.delete('/api/sites/:id/share', deleteShareLink);
 
 app.post('/api/sites/:id/rotate-key', async (c) => {
   const key = 'ml_' + randomId(16);
@@ -608,14 +635,18 @@ app.delete('/api/sites/:id', async (c) => {
 
 // ---------- stats
 
-app.get('/api/sites/:id/overview', async (c) => c.json(await overview(await makeCtx(c))));
+app.get('/api/sites/:id/overview', async (c) => {
+  const data = await overview(await makeCtx(c));
+  return c.json(c.get('limited') ? overviewWithoutRevenue(data) : data);
+});
 
 // Bot-check dimensions under evaluation: only admins and staff see them.
 const ADMIN_DIMS = new Set(['signals', 'engaged', 'network', 'engage_kind', 'engage_delay', 'botd', 'activity', 'fleet', 'page_age']);
 app.get('/api/sites/:id/breakdown', async (c) => {
   if (ADMIN_DIMS.has(c.req.query('dim') ?? '') && c.get('role') !== 'admin') return c.json({ error: 'Not available' }, 403);
   try {
-    return c.json(await breakdown(await makeCtx(c), c.req.query('dim') ?? 'source', Number(c.req.query('limit')) || 100));
+    const rows = await breakdown(await makeCtx(c), c.req.query('dim') ?? 'source', Number(c.req.query('limit')) || 100);
+    return c.json(c.get('limited') ? breakdownWithoutRevenue(rows) : rows);
   } catch (e) {
     return c.json({ error: (e as Error).message }, 400);
   }
@@ -693,7 +724,7 @@ app.all('/api/*', (c) => c.json({ error: 'not found' }, 404));
 
 // Static files are served before the Worker runs. What reaches here is a client-side route, or a page that doesn't exist.
 const PUBLIC_PAGES = /^\/(terms|privacy|refund)\/?$/;
-const APP_PAGES = /^\/(billing(\/.*)?|account\/?|site\/[\w-]+(\/settings)?\/?)$/;
+const APP_PAGES = /^\/(billing(\/.*)?|account\/?|share\/[\w-]+\/?|site\/[\w-]+(\/settings)?\/?)$/;
 
 app.all('*', async (c) => {
   const path = new URL(c.req.url).pathname;

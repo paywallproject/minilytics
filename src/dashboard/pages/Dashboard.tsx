@@ -38,8 +38,11 @@ const FILTER_LABELS: Record<string, { label: string; dim: string }> = {
 /** How long to wait on the site lookup before asking again. */
 const SITE_RETRY_MS = 8_000;
 
-/** `fallback` replaces the page when the site can't be loaded (e.g. the login, for a private site seen logged out). */
-export function Dashboard({ siteId, fallback, header }: { siteId: string; fallback?: ReactNode; header?: ReactNode }) {
+/**
+ * `fallback` replaces the page when the site can't be loaded (e.g. the login, for a private site seen logged out).
+ * `shared` is the site as a share link shows it, already loaded.
+ */
+export function Dashboard({ siteId, fallback, header, shared }: { siteId: string; fallback?: ReactNode; header?: ReactNode; shared?: Site }) {
   const [q, update] = useQueryState(siteId);
   const [reloadKey, setReloadKey] = useState(0);
   const [visitor, setVisitor] = useState<string | null>(null);
@@ -48,8 +51,10 @@ export function Dashboard({ siteId, fallback, header }: { siteId: string; fallba
     return p === '1' ? 'last' : p === 'map' || p === 'list' ? p : null;
   });
 
+  const limited = !!shared?.limited;
   // "M" opens the live map, like DataFast; "L" opens the live list.
   useEffect(() => {
+    if (limited) return;
     const on = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
       if (e.metaKey || e.ctrlKey || /INPUT|TEXTAREA|SELECT/.test(t.tagName)) return;
@@ -59,13 +64,13 @@ export function Dashboard({ siteId, fallback, header }: { siteId: string; fallba
     };
     window.addEventListener('keydown', on);
     return () => window.removeEventListener('keydown', on);
-  }, []);
+  }, [limited]);
   // Your own site, or someone's public site (then it comes back read-only).
   // Opened from the site list, it's already known: show it at once and refresh it in the background.
   // If the lookup stalls (a busy database), ask again rather than sit on an empty page until a reload.
   const [siteTry, setSiteTry] = useState(0);
-  const { data: fetched, error: siteError } = useApi<Site>(`/api/sites/${siteId}`, siteTry);
-  const site = fetched?.id === siteId ? fetched : knownSites.get(siteId) ?? null;
+  const { data: fetched, error: siteError } = useApi<Site>(shared ? null : `/api/sites/${siteId}`, siteTry);
+  const site = shared ?? (fetched?.id === siteId ? fetched : knownSites.get(siteId) ?? null);
   useEffect(() => {
     if (fetched) knownSites.set(fetched.id, fetched);
   }, [fetched]);
@@ -108,8 +113,9 @@ export function Dashboard({ siteId, fallback, header }: { siteId: string; fallba
       removeFilter,
       openVisitor: setVisitor,
       readOnly,
+      limited,
     };
-  }, [site, q, reloadKey, overview?.decimals, addFilter, removeFilter, readOnly]);
+  }, [site, q, reloadKey, overview?.decimals, addFilter, removeFilter, readOnly, limited]);
 
   if (siteError && fallback) return <>{fallback}</>;
   if (siteError) {
@@ -148,7 +154,7 @@ export function Dashboard({ siteId, fallback, header }: { siteId: string; fallba
           update={update}
           overview={overview}
           onRefresh={() => setReloadKey((k) => k + 1)}
-          onLive={() => setLive('last')}
+          onLive={limited ? undefined : () => setLive('last')}
           loading={loading}
         />
 
@@ -177,7 +183,7 @@ export function Dashboard({ siteId, fallback, header }: { siteId: string; fallba
           <p className="mt-2 text-xs text-stone-500">
             {overview.imported.hidden
               ? `Imported Plausible history (${overview.imported.from} to ${overview.imported.to}) isn't included while a filter is on.`
-              : `Includes imported Plausible data from ${overview.imported.from} to ${overview.imported.to} (no revenue attribution for those days).`}
+              : `Includes imported Plausible data from ${overview.imported.from} to ${overview.imported.to}${limited ? '' : ' (no revenue attribution for those days)'}.`}
           </p>
         )}
         {dash && overview && overview.current.unattributed > 0 && Object.keys(q.filters).length === 0 && (
@@ -228,7 +234,8 @@ export function Dashboard({ siteId, fallback, header }: { siteId: string; fallba
         {site.role === 'admin' && <HeldPanel />}
 
         <p className="mt-8 text-center text-xs text-stone-400">
-          Times in {site.timezone} · Revenue in {site.currency}
+          Times in {site.timezone}
+          {!limited && ` · Revenue in ${site.currency}`}
           {!readOnly && (
             <>
               {' · '}
@@ -239,7 +246,7 @@ export function Dashboard({ siteId, fallback, header }: { siteId: string; fallba
           )}
         </p>
       </div>
-      {live && (
+      {live && !limited && (
         <Suspense fallback={<div className="fixed inset-0 z-50 bg-[#070b1a]" />}>
           <LiveView initialView={live === 'last' ? undefined : live} onClose={() => setLive(null)} />
         </Suspense>

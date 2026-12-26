@@ -169,6 +169,8 @@ At 5–10k visitors a month you'll use a few percent of this. If you outgrow it,
   manage every site, like the admin.
 - **Make a site public**: site *Settings* → *Public dashboard*. Anyone with the link sees the full dashboard
   without logging in (including customers, visitor profiles and live view). Settings, keys and secrets stay private.
+- **Share a private link**: site *Settings* → *Private share link*. The secret link opens the dashboard without logging
+  in, and shows traffic only unless you also turn on revenue and individual readers. Replace it or turn it off any time.
 
 ## Email reports
 
