@@ -3,7 +3,9 @@
   "name": "minilytics",
   "main": "src/worker/index.ts",
   "compatibility_date": "2025-09-01",
-  "observability": { "enabled": true },
+  // Log 1 in 10 requests: every pageview is a request, and Cloudflare bills logs by size. Set to 1 while debugging.
+  // This only affects the Worker's logs, not the analytics.
+  "observability": { "enabled": true, "head_sampling_rate": 0.1 },
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",
