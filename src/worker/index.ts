@@ -2,7 +2,7 @@ import { Hono, type Context, type Next } from 'hono';
 import { cors } from 'hono/cors';
 import { handleEvent, trackCheck } from './collect';
 import { HELD_KEEP_MS } from './lib/hold';
-import { retryingD1 } from './lib/d1retry';
+import { isBusy, retryingD1 } from './lib/d1retry';
 import { botStudy, fleetStudy, heldReport } from './held';
 import { refreshAudience, refreshSomeAudiences } from './audience';
 import { forgetOldSalts } from './lib/cookieless';
@@ -36,6 +36,13 @@ app.use('*', async (c, next) => {
     c.header('X-Frame-Options', 'DENY');
     c.header('Content-Security-Policy', "frame-ancestors 'none'; object-src 'none'; base-uri 'self'");
   }
+});
+
+// Still busy after the retries (lib/d1retry.ts): say so plainly instead of a bare 500 or D1's own wording.
+app.onError((e, c) => {
+  console.error(e);
+  if (isBusy(e)) return c.json({ error: 'The database is busy right now. Try again in a few seconds.' }, 503);
+  return c.text('Internal Server Error', 500);
 });
 
 // ---------- public: tracking, webhooks, server-side API
@@ -617,6 +624,7 @@ app.get('/api/sites/:id/breakdown', async (c) => {
   try {
     return c.json(await breakdown(await makeCtx(c), c.req.query('dim') ?? 'source', Number(c.req.query('limit')) || 100));
   } catch (e) {
+    if (isBusy(e)) throw e; // app.onError
     return c.json({ error: (e as Error).message }, 400);
   }
 });

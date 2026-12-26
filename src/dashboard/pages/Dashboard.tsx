@@ -84,7 +84,7 @@ export function Dashboard({ siteId, fallback, header }: { siteId: string; fallba
       document.title = 'Minilytics';
     };
   }, [site]);
-  const { data: overview, loading } = useApi<Overview>(site ? `/api/sites/${siteId}/overview?${qs(q)}` : null, reloadKey);
+  const { data: overview, loading, error: overviewError } = useApi<Overview>(site ? `/api/sites/${siteId}/overview?${qs(q)}` : null, reloadKey);
 
   const addFilter = useCallback((key: string, value: string) => update({ filters: { ...q.filters, [key]: value } }), [q.filters, update]);
   const removeFilter = useCallback(
@@ -167,6 +167,15 @@ export function Dashboard({ siteId, fallback, header }: { siteId: string; fallba
               Clear all
             </button>
           </div>
+        )}
+
+        {overviewError && (
+          <p className="mt-5 rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700" role="alert">
+            Couldn't load the totals and chart: {overviewError}{' '}
+            <button className="font-medium underline underline-offset-2" onClick={() => setReloadKey((k) => k + 1)}>
+              Try again
+            </button>
+          </p>
         )}
 
         <div className="mt-5">
