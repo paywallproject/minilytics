@@ -42,7 +42,12 @@ export function parseFilters(raw: string | undefined): Filters {
   }
 }
 
-/** SQL + params restricting sessions `s` by the dashboard filters (not by time). */
+/**
+ * SQL + params restricting sessions `s` by the dashboard filters (not by time).
+ *
+ * Lookups of one visitor's sessions, or one session's events, name their index (INDEXED BY) here and below. D1 keeps no
+ * statistics, so SQLite can't tell that a visitor has a few sessions and a site has 100,000s, and picks the wrong one.
+ */
 function filterSql(f: Filters): { sql: string; params: unknown[] } {
   const parts: string[] = [];
   const params: unknown[] = [];
@@ -56,11 +61,11 @@ function filterSql(f: Filters): { sql: string; params: unknown[] } {
     }
   }
   if (f.page) {
-    parts.push(`EXISTS (SELECT 1 FROM events fe WHERE fe.site_id = s.site_id AND fe.session_id = s.id AND fe.type = 'pageview' AND fe.path = ?)`);
+    parts.push(`EXISTS (SELECT 1 FROM events fe INDEXED BY events_session WHERE fe.site_id = s.site_id AND fe.session_id = s.id AND fe.type = 'pageview' AND fe.path = ?)`);
     params.push(f.page);
   }
   if (f.goal) {
-    parts.push(`EXISTS (SELECT 1 FROM events fe WHERE fe.site_id = s.site_id AND fe.session_id = s.id AND fe.type = 'goal' AND fe.name = ?)`);
+    parts.push(`EXISTS (SELECT 1 FROM events fe INDEXED BY events_session WHERE fe.site_id = s.site_id AND fe.session_id = s.id AND fe.type = 'goal' AND fe.name = ?)`);
     params.push(f.goal);
   }
   return { sql: parts.length ? ' AND ' + parts.join(' AND ') : '', params };
@@ -487,7 +492,7 @@ export async function customers(ctx: Ctx) {
       `SELECT p.id, p.ts, p.amount, p.currency, p.renewal, p.matched_by, p.email AS pay_email, p.name AS pay_name, p.visitor_id, p.session_id,
               v.first_seen, v.name, v.email, v.user_id,
               s.source, s.channel, s.referrer_domain, s.utm_campaign, s.ref, s.country, s.city, s.device, s.os, s.browser, s.entry_page,
-              (SELECT COUNT(*) FROM sessions s2 WHERE s2.site_id = p.site_id AND s2.visitor_id = p.visitor_id AND s2.started_at <= p.ts) AS visits
+              (SELECT COUNT(*) FROM sessions s2 INDEXED BY sessions_visitor WHERE s2.site_id = p.site_id AND s2.visitor_id = p.visitor_id AND s2.started_at <= p.ts) AS visits
        FROM payments p
        LEFT JOIN visitors v ON v.site_id = p.site_id AND v.id = p.visitor_id
        ${join} sessions s ON s.site_id = p.site_id AND s.id = p.session_id
@@ -522,11 +527,15 @@ export async function visitors(ctx: Ctx) {
 export async function visitorProfile(db: D1Database, site: Site, vid: string) {
   const [v, s, e, p] = await db.batch([
     db.prepare('SELECT * FROM visitors WHERE site_id = ? AND id = ?').bind(site.id, vid),
-    db.prepare('SELECT * FROM sessions WHERE site_id = ? AND visitor_id = ? ORDER BY started_at DESC LIMIT 100').bind(site.id, vid),
+    db.prepare('SELECT * FROM sessions INDEXED BY sessions_visitor WHERE site_id = ? AND visitor_id = ? ORDER BY started_at DESC LIMIT 100').bind(site.id, vid),
     db
-      .prepare('SELECT session_id, ts, type, name, path, props FROM events WHERE site_id = ? AND visitor_id = ? ORDER BY ts DESC LIMIT 1000')
-      .bind(site.id, vid),
-    db.prepare('SELECT * FROM payments WHERE site_id = ? AND visitor_id = ? ORDER BY ts DESC').bind(site.id, vid),
+      .prepare(
+        `SELECT session_id, ts, type, name, path, props FROM events INDEXED BY events_session
+         WHERE site_id = ? AND session_id IN (SELECT id FROM sessions INDEXED BY sessions_visitor WHERE site_id = ? AND visitor_id = ?)
+           AND visitor_id = ? ORDER BY ts DESC LIMIT 1000`,
+      )
+      .bind(site.id, site.id, vid, vid),
+    db.prepare('SELECT * FROM payments INDEXED BY payments_visitor WHERE site_id = ? AND visitor_id = ? ORDER BY ts DESC').bind(site.id, vid),
   ]);
   return {
     visitor: v.results[0] ?? null,
