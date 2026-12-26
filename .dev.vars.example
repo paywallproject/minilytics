@@ -5,6 +5,7 @@ ADMIN_PASSWORD=change-me # the password you'll log in with
 SESSION_SECRET=any-long-random-string # signs the login cookie; openssl rand -hex 32
 # Optional: email reports (see README → Email reports)
 # PUBLIC_URL=http://localhost:5173
+# POSTSHIBA_API_KEY= # or the three SES_ values
 # SES_ACCESS_KEY_ID=
 # SES_SECRET_ACCESS_KEY=
 # SES_REGION=us-east-1

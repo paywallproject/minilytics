@@ -14,7 +14,7 @@ import { handleDodoWebhook, handleGoalApi, handlePaymentApi, handlePolarWebhook,
 import { addImportRows, clearImports, deleteImport, finishImport, getImport, startImport } from './imports';
 import { rememberOwnerDevice } from './owner';
 import { addPerson, addStaff, changePerson, cleanEmail, emailProblemFor, findOrCreateAccount, listPeople, listStaff, removePerson, removeStaff, setPersonReport, transferSite, untransferSite } from './people';
-import { defaultSubscription, emailConfigured, gatherReport, isFrequency, linksFor, renderEmail, reportPeriod, runScheduledReports, sendEmail, setSubscription, writeSummary } from './reports';
+import { emailConfigured, gatherReport, isFrequency, linksFor, renderEmail, reportPeriod, runScheduledReports, sendEmail, setSubscription, writeSummary } from './reports';
 import { verifyToken } from './lib/crypto';
 import { breakdown, customers, funnel, makeCtx, overview, realtime, sparklines, visitorProfile, visitors, type FunnelStep } from './stats';
 
@@ -444,7 +444,6 @@ app.post('/api/admin/clients', async (c) => {
   }
   const site = existing ?? (adminSite ? { ...adminSite, owner_id: account.id } : await createSite(c.env.DB, b, account.id));
   if (typeof site === 'string') return c.json({ error: site }, 400);
-  await defaultSubscription(c.env.DB, site, account.id); // new clients get the weekly email report
   return c.json({
     account: { id: account.id, email, password: account.password, created: !!account.password },
     site: { ...ownerSite(site, 'admin'), created: !existing && !adminSite, moved: !!adminSite },
