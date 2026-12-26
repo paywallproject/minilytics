@@ -188,6 +188,8 @@ window.minilytics('identify', { email: user.email, name: user.name });`}</Code>
 
       <PublicDashboard site={site} origin={origin} onChange={(on) => save({ public: on ? 1 : 0 }, on ? 'Dashboard is public' : 'Dashboard is private')} />
 
+      <ShareLink site={site} origin={origin} onSite={setSite} onDetails={(on) => save({ share_details: on ? 1 : 0 })} />
+
       <Section title="General">
         <div className="grid gap-4 sm:grid-cols-2">
           <div>
@@ -714,6 +716,66 @@ function PlausibleImport({ site }: { site: Site }) {
   );
 }
 
+function Switch({ on, onChange }: { on: boolean; onChange: (on: boolean) => void }) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={on}
+      onClick={() => onChange(!on)}
+      className={`relative h-6 w-11 shrink-0 rounded-full transition ${on ? 'bg-ink' : 'bg-stone-300'}`}
+    >
+      <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all ${on ? 'left-[22px]' : 'left-0.5'}`} />
+    </button>
+  );
+}
+
+/** A secret link to the dashboard, for people without a login. Can be replaced or turned off at any time. */
+function ShareLink({ site, origin, onSite, onDetails }: { site: Site; origin: string; onSite: (s: Site) => void; onDetails: (on: boolean) => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  async function change(method: 'POST' | 'DELETE') {
+    setBusy(true);
+    setError('');
+    try {
+      onSite({ ...site, ...(await api<Partial<Site>>(`/api/sites/${site.id}/share`, { method })) });
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <Section
+      title="Private share link"
+      desc="A secret link that opens this dashboard without logging in. It shows traffic only: no revenue, individual readers or live view, unless you turn those on."
+    >
+      {!site.share_key ? (
+        <button className="btn-dark" disabled={busy} onClick={() => change('POST')}>
+          Create link
+        </button>
+      ) : (
+        <div className="space-y-4">
+          <CopyField value={`${origin}/share/${site.share_key}`} />
+          <label className="flex cursor-pointer items-center gap-3">
+            <Switch on={!!site.share_details} onChange={onDetails} />
+            <span className="text-sm font-medium">Also show revenue, individual readers and live view</span>
+          </label>
+          <div className="flex flex-wrap gap-2">
+            <button className="btn" disabled={busy} onClick={() => confirm('Replace the link? The current one stops working.') && change('POST')}>
+              Replace link
+            </button>
+            <button className="btn" disabled={busy} onClick={() => confirm('Turn off the link? Anyone using it loses access.') && change('DELETE')}>
+              Turn off
+            </button>
+          </div>
+        </div>
+      )}
+      {error && <p className="mt-2 text-sm text-red-600">{error}</p>}
+    </Section>
+  );
+}
+
 /** Share the dashboard: anyone with the link sees it (not these settings) without logging in. */
 function PublicDashboard({ site, origin, onChange }: { site: Site; origin: string; onChange: (on: boolean) => void }) {
   const on = !!site.public;
@@ -724,15 +786,7 @@ function PublicDashboard({ site, origin, onChange }: { site: Site; origin: strin
       desc="Anyone with the link can see this dashboard without logging in, including customers, visitor profiles and live view. Settings stay private."
     >
       <label className="flex cursor-pointer items-center gap-3">
-        <button
-          type="button"
-          role="switch"
-          aria-checked={on}
-          onClick={() => onChange(!on)}
-          className={`relative h-6 w-11 shrink-0 rounded-full transition ${on ? 'bg-ink' : 'bg-stone-300'}`}
-        >
-          <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all ${on ? 'left-[22px]' : 'left-0.5'}`} />
-        </button>
+        <Switch on={on} onChange={onChange} />
         <span className="text-sm font-medium">{on ? 'Public' : 'Private'}</span>
       </label>
       {on && (

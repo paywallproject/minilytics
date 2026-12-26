@@ -7,11 +7,18 @@ export class ApiError extends Error {
   }
 }
 
+/** The key when this page is a share link (/share/<key>). The API then shows what the link shows, even to someone logged in. */
+export const shareKey = () => /^\/share\/([\w-]+)\/?$/.exec(window.location.pathname)?.[1] ?? null;
+
 export async function api<T = any>(path: string, init?: RequestInit & { json?: unknown }): Promise<T> {
+  const headers: Record<string, string> = {};
+  if (init?.json !== undefined) headers['Content-Type'] = 'application/json';
+  const key = shareKey();
+  if (key && path.startsWith('/api/sites/')) headers['X-Share-Key'] = key;
   const res = await fetch(path, {
     ...init,
     credentials: 'same-origin',
-    headers: init?.json !== undefined ? { 'Content-Type': 'application/json' } : undefined,
+    headers,
     body: init?.json !== undefined ? JSON.stringify(init.json) : init?.body,
   });
   const data: any = await res.json().catch(() => ({}));
@@ -36,6 +43,12 @@ export interface Site {
   created_at: number;
   /** 1 = anyone with the link can view the dashboard. */
   public?: number;
+  /** Secret part of the private share link; null = no link. */
+  share_key?: string | null;
+  /** 1 = the share link also shows revenue and individual readers. */
+  share_details?: number;
+  /** Opened with a share link that shows no revenue and no individual readers. */
+  limited?: boolean;
   /** Viewing someone else's public site, or view-only access: no settings or edits. */
   readOnly?: boolean;
   /** What you can do here: admin (every site), owner, manager (no delete) or viewer. Null on a public dashboard. */

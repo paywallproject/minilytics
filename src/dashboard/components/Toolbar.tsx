@@ -81,7 +81,8 @@ export function Toolbar({
   update: (p: Partial<Query>) => void;
   overview: Overview | null;
   onRefresh: () => void;
-  onLive: () => void;
+  /** Left out when the live view isn't available. */
+  onLive?: () => void;
   loading: boolean;
 }) {
   const [from, setFrom] = useState(q.from ?? '');
@@ -186,9 +187,11 @@ export function Toolbar({
         }
       </Dropdown>
 
-      <button className="btn h-11 px-4 text-base" onClick={onLive} title="Live map (M)">
-        <span className="h-2 w-2 animate-pulse rounded-full bg-green-500" /> Live
-      </button>
+      {onLive && (
+        <button className="btn h-11 px-4 text-base" onClick={onLive} title="Live map (M)">
+          <span className="h-2 w-2 animate-pulse rounded-full bg-green-500" /> Live
+        </button>
+      )}
 
       <button className="btn h-11 w-11 px-0" onClick={onRefresh} aria-label="Refresh">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className={loading ? 'animate-spin' : ''}>

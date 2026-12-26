@@ -63,12 +63,16 @@ export interface Site {
   stripe_webhook_secret?: string | null;
   /** 1 = the dashboard is viewable without logging in. */
   public?: number;
+  /** Secret part of the private share link (share.ts), or null when there is none. */
+  share_key?: string | null;
+  /** 1 = the share link also shows revenue and individual readers. */
+  share_details?: number;
 }
 
 /** A site plus its owner's plan, used to stop recording when a hosted plan lapses. */
 export type SiteWithOwner = Site & { owner_email?: string | null; owner_plan_status?: string | null; owner_plan_until?: number | null };
 
-export type AppEnv = { Bindings: Env; Variables: { site: Site; user: import('./auth').User; readOnly: boolean; role: import('./auth').SiteRole | null } };
+export type AppEnv = { Bindings: Env; Variables: { site: Site; user: import('./auth').User; readOnly: boolean; /** Opened with a share link that shows totals only. */ limited: boolean; role: import('./auth').SiteRole | null } };
 
 const siteCache = new Map<string, { site: SiteWithOwner | null; at: number }>();
 

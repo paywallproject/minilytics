@@ -372,6 +372,47 @@ if ((await call('/api/auth/me')).body.signup) {
 }
 
 await call(`/api/sites/${site.id}`, { method: 'PATCH', body: JSON.stringify({ public: 0 }) });
+
+// ---------- private share link: works without login, and shows no revenue or readers until details are turned on
+{
+  const get = (path, key, opts = {}) =>
+    fetch(BASE + path, { ...opts, headers: { 'content-type': 'application/json', ...(key ? { 'x-share-key': key } : {}), ...(opts.headers ?? {}) } }).then(async (res) => ({ status: res.status, body: await res.json() }));
+  const S = `/api/sites/${site.id}`;
+  assert((await get(`${S}/share`, null, { method: 'POST' })).status === 401, 'share link: creating one needs login');
+  const key = (await call(`${S}/share`, { method: 'POST' })).body.share_key;
+  assert(/^[a-z0-9]{32}$/.test(key), 'share link created');
+  const opened = await get(`/api/share/${key}`);
+  assert(opened.status === 200 && opened.body.id === site.id && opened.body.limited === true, 'share link opens the site without login');
+  assert(!Object.keys(opened.body).some((k) => /key|secret|share|owner/.test(k)), 'share link: no keys or secrets');
+  assert((await get(`${S}/overview?period=7d`)).status === 401, 'share link: the site itself stays private');
+  const full = (await call(`${S}/overview?period=7d`)).body;
+  const part = await get(`${S}/overview?period=7d`, key);
+  assert(full.current.revenue > 0 && part.status === 200 && part.body.current.visitors === full.current.visitors, 'share link: visitors shown');
+  assert(['revenue', 'renewals', 'unattributed', 'payments', 'customers', 'conversionRate', 'revenuePerVisitor'].every((k) => part.body.current[k] === 0 && part.body.previous[k] === 0) && part.body.series.every((s) => !s.revenue && !s.renewals && !s.payments), 'share link: no revenue in the overview');
+  for (const dim of ['source', 'page', 'goal', 'country']) {
+    const rows = await get(`${S}/breakdown?period=7d&dim=${dim}`, key);
+    assert(rows.status === 200 && rows.body.every((r) => r.visitors > 0 && r.revenue === 0 && r.customers === 0), `share link: no revenue by ${dim}`);
+  }
+  for (const p of ['customers', 'visitors', `visitors/${vid}`, 'realtime', 'pending-payments', 'import', 'held'])
+    assert((await get(`${S}/${p}`, key)).status === 403, `share link: ${p} refused`);
+  // Logged in as the admin, the link still shows only what it shows.
+  assert((await get(`${S}/customers`, key, { headers: { cookie } })).status === 403, 'share link: the same when logged in');
+  assert((await get(S, key, { method: 'PATCH', body: '{"name":"hacked"}', headers: { cookie } })).status === 403, 'share link: no edits');
+  const otherSite = (await call('/api/sites', { method: 'POST', body: JSON.stringify({ domain: 'smoke-other.com', name: 'Other' }) })).body;
+  assert((await get(`/api/sites/${otherSite.id}/overview`, key)).status === 404, 'share link: opens no other site');
+  await call(`/api/sites/${otherSite.id}`, { method: 'DELETE' });
+
+  await call(S, { method: 'PATCH', body: JSON.stringify({ share_details: 1 }) });
+  assert((await get(`${S}/overview?period=7d`, key)).body.current.revenue === full.current.revenue, 'share link with details: revenue');
+  assert((await get(`${S}/customers?period=7d`, key)).status === 200, 'share link with details: customers');
+  assert((await get(`${S}/pending-payments`, key)).status === 403, 'share link with details: settings data stays private');
+
+  const key2 = (await call(`${S}/share`, { method: 'POST' })).body.share_key;
+  assert(key2 !== key && (await get(`/api/share/${key}`)).status === 404 && (await get(`${S}/overview`, key)).status === 404, 'replaced share link stops working');
+  await call(`${S}/share`, { method: 'DELETE' });
+  assert((await get(`/api/share/${key2}`)).status === 404 && (await get(`${S}/overview`, key2)).status === 404, 'share link turned off');
+  assert((await fetch(`${BASE}/share/${key2}`)).headers.get('x-robots-tag') === 'noindex', 'share pages stay out of search results');
+}
 assert((await as(anon, `/api/sites/${site.id}`)).status === 401, 'site made private again');
 
 await call(`/api/sites/${site.id}`, { method: 'DELETE' });

@@ -6,6 +6,7 @@ import { useDash } from '../lib/context';
 import { bucketLabel, fmtDuration, fmtNumber, fmtPct } from '../lib/format';
 
 type Metric = 'visitors' | 'revenue';
+const MONEY_KPIS = new Set<string>(['revenue', 'conversionRate', 'revenuePerVisitor']);
 
 function Change({ cur, prev, invert = false }: { cur: number; prev: number; invert?: boolean }) {
   if (!prev) return <span className="text-xs text-stone-400">—</span>;
@@ -21,12 +22,13 @@ function Change({ cur, prev, invert = false }: { cur: number; prev: number; inve
 }
 
 export function OverviewCard({ data, onLive }: { data: Overview | null; onLive: (view?: 'map' | 'list') => void }) {
-  const { money } = useDash();
-  const [hidden, setHidden] = usePref<Record<Metric, boolean>>('ml_chart_hidden', { visitors: false, revenue: false });
+  const { money, limited } = useDash();
+  const [saved, setHidden] = usePref<Record<Metric, boolean>>('ml_chart_hidden', { visitors: false, revenue: false });
+  const hidden = limited ? { visitors: false, revenue: true } : saved;
   const c = data?.current;
   const p = data?.previous;
 
-  const kpis: { key: keyof Kpis | 'online'; label: string; value: string; invert?: boolean; metric?: Metric; dot?: string }[] = c
+  const allKpis: { key: keyof Kpis | 'online'; label: string; value: string; invert?: boolean; metric?: Metric; dot?: string }[] = c
     ? [
         { key: 'visitors', label: 'Visitors', value: fmtNumber(c.visitors), metric: 'visitors', dot: 'bg-visitors' },
         { key: 'revenue', label: 'Revenue', value: money(c.revenue, true), metric: 'revenue', dot: 'bg-revenue' },
@@ -37,12 +39,14 @@ export function OverviewCard({ data, onLive }: { data: Overview | null; onLive: 
       ]
     : [];
 
+  const kpis = limited ? allKpis.filter((k) => !MONEY_KPIS.has(k.key)).map((k) => ({ ...k, metric: undefined })) : allKpis;
+
   const g = data?.range.granularity ?? 'day';
   const chartData = useMemo(() => (data?.series ?? []).map((s) => ({ ...s, newRevenue: s.revenue - (s.renewals ?? 0) })), [data]);
 
   return (
     <div className="card overflow-hidden">
-      <div className="grid grid-cols-2 border-b border-stone-100 sm:grid-cols-4 lg:grid-cols-7">
+      <div className={`grid grid-cols-2 border-b border-stone-100 sm:grid-cols-4 ${limited ? '' : 'lg:grid-cols-7'}`}>
         {kpis.map((k) => (
           <button
             key={k.key}
@@ -51,7 +55,7 @@ export function OverviewCard({ data, onLive }: { data: Overview | null; onLive: 
             title={k.metric ? 'Show/hide on chart' : undefined}
           >
             <div className="flex items-center gap-1.5 text-sm text-stone-500">
-              {k.dot && <span className={`h-2.5 w-2.5 rounded-sm ${k.dot} ${hidden[k.metric!] ? 'opacity-25' : ''}`} />}
+              {k.dot && <span className={`h-2.5 w-2.5 rounded-sm ${k.dot} ${k.metric && hidden[k.metric] ? 'opacity-25' : ''}`} />}
               {k.label}
             </div>
             <div className="mt-1 text-[28px] font-semibold leading-tight tracking-tight">{k.value}</div>
@@ -71,14 +75,16 @@ export function OverviewCard({ data, onLive }: { data: Overview | null; onLive: 
               Online <span className="h-2 w-2 animate-pulse rounded-full bg-green-500" />
             </div>
             <div className="mt-1 text-[28px] font-semibold leading-tight">{data.online}</div>
-            <div className="flex gap-3 text-xs text-stone-400">
-              <button className="hover:text-ink" onClick={() => onLive('map')} title="Live map (M)">
-                Map →
-              </button>
-              <button className="hover:text-ink" onClick={() => onLive('list')} title="Live list (L)">
-                List →
-              </button>
-            </div>
+            {!limited && (
+              <div className="flex gap-3 text-xs text-stone-400">
+                <button className="hover:text-ink" onClick={() => onLive('map')} title="Live map (M)">
+                  Map →
+                </button>
+                <button className="hover:text-ink" onClick={() => onLive('list')} title="Live list (L)">
+                  List →
+                </button>
+              </div>
+            )}
           </div>
         )}
         {!data && <div className="col-span-full h-[98px] animate-pulse bg-stone-50" />}
@@ -134,7 +140,7 @@ export function OverviewCard({ data, onLive }: { data: Overview | null; onLive: 
                       <div className="mb-2 font-medium">{bucketLabel(d.bucket, g, true)}</div>
                       <Row color="bg-visitors" label="Visitors" value={fmtNumber(d.visitors)} />
                       <Row color="bg-stone-300" label="Pageviews" value={fmtNumber(d.pageviews)} />
-                      {d.renewals > 0 ? (
+                      {limited ? null : d.renewals > 0 ? (
                         <>
                           <Row color="bg-revenue" label="New revenue" value={money(d.revenue - d.renewals)} />
                           <Row color="bg-revenueSoft" label="Renewals" value={money(d.renewals)} />

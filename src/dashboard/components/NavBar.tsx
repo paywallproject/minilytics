@@ -32,7 +32,7 @@ const Mark = () => (
 );
 
 /** The bar on a public dashboard seen without logging in: says whose site the stats are for. */
-export function PublicBar() {
+export function PublicBar({ label = 'Public dashboard' }: { label?: string }) {
   const site = useContext(DashContext)?.site;
   return (
     <header className="sticky top-0 z-30 border-b border-stone-200/80 bg-white/85 backdrop-blur">
@@ -60,7 +60,7 @@ export function PublicBar() {
             </span>
           </>
         )}
-        <span className="hidden rounded-full bg-stone-100 px-2 py-0.5 text-xs font-medium text-stone-500 sm:inline">Public dashboard</span>
+        <span className="hidden rounded-full bg-stone-100 px-2 py-0.5 text-xs font-medium text-stone-500 sm:inline">{label}</span>
         <button className="btn ml-auto py-1.5" onClick={() => navigate('/')}>
           Log in
         </button>

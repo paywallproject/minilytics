@@ -11,13 +11,17 @@ import { Avatar, BrowserIcon, DeviceIcon, Flag, OSIcon, SourceIcon } from './Ico
 type Tab = 'goal' | 'funnel' | 'user' | 'journey';
 
 export function GoalsPanel({ totalVisitors }: { totalVisitors: number }) {
-  const [tab, setTab] = usePref<Tab>('ml_tab_goals', 'journey');
+  const { limited } = useDash();
+  const [saved, setTab] = usePref<Tab>('ml_tab_goals', 'journey');
+  // Users and Journey show individual readers and payments.
+  const tabs: Tab[] = limited ? ['goal', 'funnel'] : ['goal', 'funnel', 'user', 'journey'];
+  const tab = tabs.includes(saved) ? saved : 'goal';
   const [search, setSearch] = useState('');
   return (
     <div className="card p-3">
       <div className="flex flex-wrap items-center justify-between gap-2 pb-3">
         <div className="tabs">
-          {(['goal', 'funnel', 'user', 'journey'] as const).map((t) => (
+          {tabs.map((t) => (
             <button key={t} className={`tab capitalize ${tab === t ? 'tab-active' : ''}`} onClick={() => setTab(t)}>
               {t === 'journey' ? 'Journey' : t === 'user' ? 'Users' : t === 'goal' ? 'Goals' : 'Funnel'}
             </button>
@@ -36,7 +40,7 @@ export function GoalsPanel({ totalVisitors }: { totalVisitors: number }) {
 }
 
 function Goals({ totalVisitors }: { totalVisitors: number }) {
-  const { site, q, reloadKey, money, addFilter, removeFilter } = useDash();
+  const { site, q, reloadKey, money, addFilter, removeFilter, limited } = useDash();
   const { data: rows } = useApi<BreakdownRow[]>(`/api/sites/${site.id}/breakdown?${qs(q, { dim: 'goal' })}`, reloadKey);
   if (!rows) return <div className="h-40 animate-pulse" />;
   // With a goal picked, the dashboard only counts visits that include it: the other rows are what those people
@@ -88,12 +92,14 @@ function Goals({ totalVisitors }: { totalVisitors: number }) {
             >
               {selected ? '% of those people' : '% of visitors'}
             </th>
-            <th
-              className={`${th} px-3`}
-              title="Paid in this period by people who did this. One payment shows on every goal the payer did, so these don't add up to total revenue"
-            >
-              Revenue
-            </th>
+            {!limited && (
+              <th
+                className={`${th} px-3`}
+                title="Paid in this period by people who did this. One payment shows on every goal the payer did, so these don't add up to total revenue"
+              >
+                Revenue
+              </th>
+            )}
           </tr>
         </thead>
         <tbody>
@@ -117,14 +123,16 @@ function Goals({ totalVisitors }: { totalVisitors: number }) {
                 <td className="py-2.5 text-right">{fmtNumber(g.visitors)}</td>
                 <td className="py-2.5 text-right">{fmtNumber(g.pageviews ?? 0)}</td>
                 <td className="py-2.5 text-right">{base ? fmtPct(g.visitors / base, 1) : '—'}</td>
-                <td className="px-3 py-2.5 text-right">
-                  {g.revenue ? money(g.revenue) : <span className="text-stone-300">—</span>}
-                  {g.customers > 0 && (
-                    <div className="text-xs text-stone-400">
-                      {g.customers} payer{g.customers > 1 ? 's' : ''}
-                    </div>
-                  )}
-                </td>
+                {!limited && (
+                  <td className="px-3 py-2.5 text-right">
+                    {g.revenue ? money(g.revenue) : <span className="text-stone-300">—</span>}
+                    {g.customers > 0 && (
+                      <div className="text-xs text-stone-400">
+                        {g.customers} payer{g.customers > 1 ? 's' : ''}
+                      </div>
+                    )}
+                  </td>
+                )}
               </tr>
             );
           })}
