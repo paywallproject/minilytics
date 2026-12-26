@@ -9,6 +9,7 @@ import { forgetOldSalts } from './lib/cookieless';
 import { forgetSite, type AppEnv, type Site } from './env';
 import { ADMIN_ID, adminEmail, clearSession, currentUser, emailLogin, googleCallback, googleStart, isHosted, requireUser, setSession, signupOpen, siteAccessSql, siteRole, type SiteRole, type User } from './auth';
 import { billingWebhook, checkout, planInfo } from './billing';
+import { forgotPassword, resetAvailable, resetPassword } from './reset';
 import { hashPassword, passwordsMatch, randomId, verifyPassword } from './lib/crypto';
 import { handleDodoWebhook, handleGoalApi, handlePaymentApi, handlePolarWebhook, handleStripeWebhook, learnDodoProducts, rematchPayments } from './payments';
 import { addImportRows, clearImports, deleteImport, finishImport, getImport, startImport } from './imports';
@@ -176,6 +177,25 @@ app.post('/api/auth/password', requireUser, async (c) => {
   return c.json({ ok: true });
 });
 
+// Forgotten password: email a link, then set a new password with it. Both count toward the same limit as logins.
+app.post('/api/auth/forgot', async (c) => ((await tooManyAttempts(c)) ? c.json({ error: TOO_MANY }, 429) : forgotPassword(c)));
+app.post('/api/auth/reset', async (c) => {
+  if (!resetAvailable(c.env)) return c.json({ error: 'Not available' }, 404);
+  if (await tooManyAttempts(c)) return c.json({ error: TOO_MANY }, 429);
+  const b = await c.req.json<{ token?: string; next?: string }>().catch(() => ({}) as { token?: string; next?: string });
+  const next = typeof b.next === 'string' ? b.next : '';
+  if (next.length < MIN_PASSWORD) return c.json({ error: `Use at least ${MIN_PASSWORD} characters for the new password.` }, 400);
+  if (next.length > 200) return c.json({ error: 'That password is too long.' }, 400);
+  const id = await resetPassword(c.env, typeof b.token === 'string' ? b.token : '', next);
+  if (!id) {
+    await slowDown();
+    return c.json({ error: 'This link has expired or was already used. Ask for a new one.' }, 400);
+  }
+  await forgetAttempts(c);
+  await setSession(c, `u:${id}`);
+  return c.json({ ok: true });
+});
+
 app.get('/api/auth/google', googleStart);
 app.get('/api/auth/google/callback', googleCallback);
 
@@ -202,7 +222,7 @@ app.get('/api/auth/me', async (c) => {
   const user = await currentUser(c);
   if (user) c.executionCtx.waitUntil(rememberOwnerDevice(c, user).catch(() => {}));
   const canAdd = user ? await canAddSites(c, user) : false;
-  return c.json({ loggedIn: !!user, hosted: isHosted(c.env), emailLogin: emailLogin(c.env), signup: signupOpen(c.env), canAddSites: canAdd, user });
+  return c.json({ loggedIn: !!user, hosted: isHosted(c.env), emailLogin: emailLogin(c.env), signup: signupOpen(c.env), passwordReset: resetAvailable(c.env), canAddSites: canAdd, user });
 });
 
 // ---------- billing (hosted mode)
@@ -700,7 +720,7 @@ app.all('/api/*', (c) => c.json({ error: 'not found' }, 404));
 
 // Static files are served before the Worker runs. What reaches here is a client-side route, or a page that doesn't exist.
 const PUBLIC_PAGES = /^\/(terms|privacy|refund)\/?$/;
-const APP_PAGES = /^\/(billing(\/.*)?|account\/?|site\/[\w-]+(\/settings)?\/?)$/;
+const APP_PAGES = /^\/(billing(\/.*)?|account\/?|reset\/?|site\/[\w-]+(\/settings)?\/?)$/;
 
 app.all('*', async (c) => {
   const path = new URL(c.req.url).pathname;

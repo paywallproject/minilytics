@@ -7,6 +7,7 @@ import { Dashboard } from './pages/Dashboard';
 import { Landing } from './pages/Landing';
 import { Legal } from './pages/Legal';
 import { Login } from './pages/Login';
+import { ResetPassword } from './pages/ResetPassword';
 import { Settings } from './pages/Settings';
 import { Sites } from './pages/Sites';
 
@@ -37,7 +38,7 @@ const LEGAL_META = {
   refund: { title: 'Refund Policy | Minilytics', description: 'How refunds work for Minilytics, including the 14-day money-back guarantee.' },
 };
 const LEGAL = /^\/(terms|privacy|refund)\/?$/;
-const APP_PAGE = /^\/(billing(\/.*)?|account\/?|site\/[\w-]+(\/settings)?\/?)$/;
+const APP_PAGE = /^\/(billing(\/.*)?|account\/?|reset\/?|site\/[\w-]+(\/settings)?\/?)$/;
 
 function setTag(selector: string, create: () => HTMLElement, attr: string, value: string) {
   let el = document.head.querySelector<HTMLElement>(selector);
@@ -121,9 +122,20 @@ export function App() {
 
   if (path !== '/' && !APP_PAGE.test(path)) return <NotFound />;
 
+  if (/^\/reset\/?$/.test(path)) {
+    return (
+      <ResetPassword
+        onDone={async () => {
+          await refresh();
+          navigate('/', { replace: true });
+        }}
+      />
+    );
+  }
+
   let page;
   let nav = true;
-  const login = me.hosted ? <Landing /> : <Login withEmail={!!me.emailLogin} signup={!!me.signup} onLogin={refresh} />;
+  const login = me.hosted ? <Landing /> : <Login withEmail={!!me.emailLogin} signup={!!me.signup} reset={!!me.passwordReset} onLogin={refresh} />;
   const dashboardPath = /^\/site\/([\w-]+)\/?$/.exec(path);
   if (!me.loggedIn && dashboardPath) {
     // A public site's dashboard opens without logging in; any other site shows the login.
