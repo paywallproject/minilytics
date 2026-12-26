@@ -430,28 +430,35 @@ async function ownBreakdown(ctx: Ctx, dim: string, lim: number): Promise<Breakdo
 }
 
 /**
- * Revenue per page (or goal) from customers who viewed it (or hit it) during the period. Starts from the period's
- * paying visitors and walks their own sessions and events by index, instead of every event in the period: on a busy
- * site that was most of the Pages panel's database time, enough to overload D1.
+ * Revenue per page (or goal) from customers who viewed it (or hit it) during the period.
+ *
+ * The join order (CROSS JOIN) and indexes are pinned: left to choose, SQLite looks up a session for every event of a
+ * busy site, or rereads every payer for each one, enough to overload D1.
  */
-function eventRevenue(ctx: Ctx, col: 'path' | 'name', type: string) {
+export function eventRevenue(ctx: Pick<Ctx, 'db' | 'site' | 'range' | 'filters'>, col: 'path' | 'name', type: string) {
   const f = filterSql(ctx.filters);
   const { site, range } = ctx;
+  const params = [site.id, range.from, range.to, site.id, type, range.from, range.to, ...f.params];
+  // Without filters the events index has everything. With them, the payers' own sessions are walked instead.
+  const from = hasFilters(ctx.filters)
+    ? `payers
+       CROSS JOIN sessions s INDEXED BY sessions_visitor ON s.visitor_id = payers.visitor_id
+       CROSS JOIN events e INDEXED BY events_session ON e.site_id = s.site_id AND e.session_id = s.id AND e.visitor_id = s.visitor_id
+       WHERE s.site_id = ?`
+    : `events e INDEXED BY events_site_type_time
+       CROSS JOIN payers ON payers.visitor_id = e.visitor_id
+       WHERE e.site_id = ?`;
   return ctx.db
     .prepare(
-      `WITH payers AS (
+      `WITH payers AS MATERIALIZED (
          SELECT visitor_id, SUM(amount) AS amount FROM payments
          WHERE site_id = ? AND ts >= ? AND ts < ? AND visitor_id IS NOT NULL GROUP BY visitor_id)
-       SELECT ev.label, SUM(payers.amount) AS revenue, COUNT(*) AS customers
-       FROM (SELECT DISTINCT e.${col} AS label, e.visitor_id
-             FROM payers
-             JOIN sessions s ON s.site_id = ? AND s.visitor_id = payers.visitor_id
-             JOIN events e ON e.site_id = s.site_id AND e.session_id = s.id
-             WHERE e.type = ? AND e.ts >= ? AND e.ts < ?${f.sql}) ev
-       JOIN payers ON payers.visitor_id = ev.visitor_id
-       GROUP BY ev.label`,
+       SELECT label, SUM(amount) AS revenue, COUNT(*) AS customers
+       FROM (SELECT DISTINCT e.${col} AS label, e.visitor_id, payers.amount
+             FROM ${from} AND e.type = ? AND e.ts >= ? AND e.ts < ?${f.sql})
+       GROUP BY label`,
     )
-    .bind(site.id, range.from, range.to, site.id, type, range.from, range.to, ...f.params);
+    .bind(...params);
 }
 
 function merge(visits: any[], revenue: any[]): BreakdownRow[] {
