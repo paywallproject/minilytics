@@ -16,7 +16,8 @@ const PERIODS = [
   { value: '30d', label: '30d' },
   { value: '90d', label: '90d' },
 ];
-const AUTO_REFRESH_MS = 60_000;
+/** Every site's totals are a big read for the database, so not too often. The refresh button is always there. */
+const AUTO_REFRESH_MS = 5 * 60_000;
 
 export function Sites() {
   const { me } = useMe();
