@@ -27,7 +27,7 @@ export type MatchedBy = 'metadata' | 'return_page' | 'customer' | 'email' | 'tim
 
 /** The visit that gets the credit: the visitor's last visit that came from somewhere (last non-direct touch). */
 export function creditedSessionSql() {
-  return `SELECT id FROM sessions WHERE site_id = ? AND visitor_id = ? AND started_at <= ?
+  return `SELECT id FROM sessions INDEXED BY sessions_visitor WHERE site_id = ? AND visitor_id = ? AND started_at <= ?
           ORDER BY (channel != 'Direct') DESC, started_at DESC LIMIT 1`;
 }
 
@@ -36,7 +36,7 @@ export function creditedSessionSql() {
  * somewhere, else their first visit. A renewal is never caused by today's visit.
  */
 export function firstTouchSessionSql() {
-  return `SELECT id FROM sessions WHERE site_id = ? AND visitor_id = ?
+  return `SELECT id FROM sessions INDEXED BY sessions_visitor WHERE site_id = ? AND visitor_id = ?
           ORDER BY (channel != 'Direct') DESC, started_at ASC LIMIT 1`;
 }
 
@@ -699,7 +699,7 @@ export async function handleGoalApi(c: Context<AppEnv>) {
   const name = str(b?.name)?.slice(0, 64);
   if (!vid || !name) return c.json({ error: 'visitor_id and name are required' }, 400);
   const s = await c.env.DB.prepare(
-    'SELECT id, exit_page FROM sessions WHERE site_id = ? AND visitor_id = ? ORDER BY started_at DESC LIMIT 1',
+    'SELECT id, exit_page FROM sessions INDEXED BY sessions_visitor WHERE site_id = ? AND visitor_id = ? ORDER BY started_at DESC LIMIT 1',
   )
     .bind(site.id, vid)
     .first<{ id: string; exit_page: string }>();
