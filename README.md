@@ -158,7 +158,10 @@ At 5–10k visitors a month you'll use a few percent of this. If you outgrow it,
   `ADMIN_PASSWORD` from then on, and other browsers are logged out.
 - **Let other people sign up** with email + password: `npx wrangler secret put ALLOW_SIGNUP` and enter `true`.
   Each account sees only the sites it adds. You (the `ADMIN_EMAIL` account) keep your own sites. There's no
-  email verification or password reset by email, so only turn it on if that's fine for you.
+  email verification, so only turn it on if that's fine for you.
+- **Forgotten passwords**: once email sending is set up (see *Email reports*, including `PUBLIC_URL`), the login page
+  has a *Forgot your password?* link. It emails a link that works once, for an hour. It isn't offered for the main
+  admin login, whose password can be changed with `npx wrangler secret put ADMIN_PASSWORD`.
 - **Give people their own login to a site**: site *Settings* → *People*. Enter an email and pick **Viewer**
   (the dashboard only) or **Manager** (the dashboard and settings, but not deleting the site). A new login gets a
   temporary password, shown once for you to send them. The site's owner and managers can do this.

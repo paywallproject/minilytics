@@ -125,6 +125,8 @@ export interface Me {
   emailLogin?: boolean;
   /** Self-hosted sign-up is open (ALLOW_SIGNUP). */
   signup?: boolean;
+  /** "Forgot your password?" works here (email sending is set up). */
+  passwordReset?: boolean;
   /** False for logins that only have view access to sites shared with them. */
   canAddSites?: boolean;
   user: {

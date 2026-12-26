@@ -32,6 +32,9 @@ const event = (siteId, payload) =>
 
 assert((await call('/api/sites')).status === 401, 'dashboard API needs login');
 assert((await call('/api/auth/login', { method: 'POST', body: JSON.stringify({ password: 'nope' }) })).status === 401, 'wrong password rejected');
+assert((await call('/reset')).status === 200, 'password reset page exists');
+// 404 when email sending isn't set up (then the feature is off), 400 when it is.
+assert([400, 404].includes((await call('/api/auth/reset', { method: 'POST', body: JSON.stringify({ token: 'reset:admin:9999999999999.x', next: 'new-password-1' }) })).status), 'made-up password reset link refused');
 assert((await call('/api/auth/login', { method: 'POST', body: JSON.stringify({ email: 'someone@else.com', password: PASSWORD }) })).status === 401, 'wrong email rejected');
 assert((await call('/api/auth/login', { method: 'POST', body: JSON.stringify({ email: ` ${EMAIL.toUpperCase()} `, password: PASSWORD }) })).status === 200, 'login');
 assert((await call('/api/auth/me')).body.user?.email === EMAIL, 'menu shows the login email');
